@@ -123,16 +123,20 @@ Postgres is deliberately absent — the app talks to hosted Supabase.
 ## Other apps on this host
 
 vocab-backend (separate repo, separate compose project) is served from this
-domain at `/service/vocab/`. Contract this repo must keep:
+domain at `/service/vocab/` and from its own domain `api.syll.me`. Contract this
+repo must keep:
 
 - The site block imports `/etc/caddy/routes/*.caddy`, mounted from
   `$APP_DIR/routes`. Other apps' deploys write their snippet there and run
   `caddy reload`; they restore the previous snippet if the reload is rejected,
   because a bad file would otherwise crash-loop Caddy on its next restart.
+- The Caddyfile imports `/etc/caddy/sites/*.caddy` at top level, mounted from
+  `$APP_DIR/sites`: whole site blocks for other apps' own domains, written and
+  reloaded the same way.
 - money-space's own proxy sits in `handle {}`, so it is mutually exclusive with
   the imported `handle_path /service/<name>/*` routes.
 - Caddy joins the external `edge` network; other apps' containers join it
-  under an alias. The deploy creates `edge` and `routes/` before `up`.
+  under an alias. The deploy creates `edge`, `routes/` and `sites/` before `up`.
 - Caddy proxies money-space at the alias `money-space-backend`, never `backend`.
   Compose puts the service name on every network a service joins. vocab's service
   was also `backend` (now `vocab-backend`); on `edge` the bare name resolved to

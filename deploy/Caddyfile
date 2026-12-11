@@ -55,6 +55,9 @@
 	}
 }
 
+# Whole sites of other apps on this host (vocab-backend's api.syll.me), written by their deploys.
+import /etc/caddy/sites/*.caddy
+
 # Anything arriving on the bare IP or an unrelated hostname. Without this Caddy
 # would answer such requests with the default empty 200, which makes a
 # misconfigured DNS record look like a working deploy.
