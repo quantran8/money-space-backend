@@ -56,6 +56,16 @@ query span two streams across a release.
   *structured metadata* (indexed per entry, so filtering by it does not create
   a stream per request); `responseTime` and `statusCode` stay unindexed fields.
 
+## Env vars
+
+| Variable | Default | Effect |
+|---|---|---|
+| `LOG_LEVEL` | `debug` dev / `info` prod | `trace`…`fatal`. `debug` in production multiplies ingest. |
+| `SERVICE_NAME` | `money-space-backend` | The `service` field on every line. |
+
+`x-request-id` is honoured if the caller sends one, generated otherwise, and
+echoed on the response.
+
 ## Failure modes worth knowing
 
 - **`nestjs-pino`'s default `forRoutes` mounts nothing under Nest 11.** The
@@ -72,9 +82,6 @@ query span two streams across a release.
   `{a:{token}}` and silently misses `{a:{b:{token}}}` — the shape a nested DTO
   or an upstream error payload actually arrives in. That is why the recursive
   walk exists rather than a longer `redact` path list.
-- **`GRAFANA_CLOUD_LOKI_USER` is the numeric stack id, not an email.** An email
-  authenticates against the portal and returns 401 from the push endpoint, with
-  no other symptom.
 
 ## Bank sync
 
@@ -89,9 +96,7 @@ logs a notification's title or body; failures log the event id only. See
 - `src/config/logger.config.spec.ts` — asserts redaction, route silencing, level
   mapping, and the `forRoutes` regression above.
 - `src/common/interceptors/logging.interceptor.ts` — enrichment only.
-- `deploy/observability/` — Alloy config, the compose file that runs it, the
-  dashboard JSON, and the setup README.
-- `.github/workflows/deploy.yml` — gated on the `ENABLE_OBSERVABILITY` variable;
-  writes `.env.alloy` on the VM.
+- The private `infra` repository — Alloy (`stacks/logs`), the dashboard and the
+  setup guide (`docs/logs.md`). This app only writes JSON to stdout.
 
 Related: [[deployment]]
