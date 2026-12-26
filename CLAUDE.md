@@ -99,8 +99,8 @@ Pino via `nestjs-pino`, configured once in
 
 Why it is shaped this way, and the four failure modes that are invisible until
 production: [memory/infrastructure/logging.md](memory/infrastructure/logging.md).
-Operator setup (Grafana Cloud credentials, importing the dashboard):
-[deploy/observability/README.md](deploy/observability/README.md).
+Alloy itself, its Grafana Cloud credentials and the dashboard belong to the
+private `infra` repository (`stacks/logs`, `docs/logs.md`).
 
 - **One line per request.** `pino-http` logs the completion; `LoggingInterceptor`
   only _enriches_ that line (`handler`, `route`, `userId`, payload shape) via

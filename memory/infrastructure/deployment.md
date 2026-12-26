@@ -9,13 +9,12 @@ stack behind the `infra` repository's Caddy. Terraform owns the host; GitHub Act
 push to master
   └─ build image (native runner, matching arch) ─→ OCIR
        └─ ssh to the VM ─→ docker compose up -d
-            ├─ backend  :3000      NestJS
-            └─ alloy               log shipper          (separate compose file)
+            └─ backend  :3000      NestJS
 ```
 
 Postgres is deliberately absent — the app talks to hosted Supabase.
 
-Redis is not in this stack either. `shared-redis` is a compose project of its own,
+Redis, Caddy and the log shipper are not in this stack either. `shared-redis` is a compose project of its own,
 used by this app (db 0) and vocab-backend (db 1), so neither app's deploy can stop
 it. Its files are in the `infra` repository (`stacks/redis`); its
 network must exist before this stack starts.
@@ -31,9 +30,8 @@ network must exist before this stack starts.
   *"service backend has neither an image nor a build context"*, which points at
   the compose file rather than at the build. There is deliberately **no**
   `secrets.*` fallback: the fallback would reintroduce the same silent failure.
-- **Env files are split by blast radius**, one per consumer:
-  - `.env` — the app. Holds the Supabase service-role key.
-  - `.env.alloy` — Grafana Cloud push credentials. Same reasoning.
+- **`.env` is the app's alone**: it holds the Supabase service-role key. Caddy and
+  Alloy keep their own files in the `infra` repository's stacks.
 - **An unset optional variable must be absent, not empty.** Code tests a key's
   truthiness to decide whether a provider is active, and `KEY=""` would also
   override a base URL default with the empty string.
@@ -41,8 +39,6 @@ network must exist before this stack starts.
   quotes only `\` and `"` escape; `$` and `#` are literal. Shell-style `'\''`
   quoting makes Compose drop the line silently, so values are escaped for
   dotenv (backslash first, then quote).
-- **Alloy lives in a second compose file** rather than a profile, because whether a host can afford to ship logs is a
-  per-host decision — see [[logging]].
 - **Version is derived, never bumped by hand.** Each build is tagged
   `vYYYY.MM.DD-<run_number>` alongside its `:<sha>`, both names for one
   manifest. The date is Asia/Ho_Chi_Minh so an early-morning local deploy is not
@@ -58,8 +54,6 @@ network must exist before this stack starts.
   that silently kept the previous image still answers "healthy", so the workflow
   compares the version it just built against what `/health` returns and fails on
   a mismatch. That is the check that catches a pull which did not take.
-- **`--remove-orphans` is what turns a variable off cleanly.** Unset
-  `ENABLE_OBSERVABILITY` and the next deploy stops Alloy instead of leaving it orphaned.
 
 ## Failure modes worth knowing
 
