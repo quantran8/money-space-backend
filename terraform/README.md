@@ -115,8 +115,9 @@ terraform output instance_public_ip
 >
 > - set the `BUILD_PLATFORM` GitHub variable to `terraform output -raw image_platform`
 >   (`linux/amd64`), otherwise the container dies with "exec format error";
-> - optionally set `REDIS_MAXMEMORY` to something like `64mb`, since the default
->   256 MB is a quarter of this machine.
+> - optionally lower `--maxmemory` in the shared Redis stack (`infra`
+>   repository, `stacks/redis/docker-compose.yml`) to something like `64mb`, since its 256 MB
+>   is a quarter of this machine.
 >
 > Moving back to Ampere later is the same command without `-var-file=x86.tfvars`.
 > Either switch replaces the instance, but the reserved IP is a separate
@@ -194,7 +195,6 @@ Repository → **Settings** → **Secrets and variables** → **Actions**.
 | `BUILD_PLATFORM` | `terraform output -raw image_platform` — `linux/arm64` on Ampere, `linux/amd64` on E2.1.Micro. Must match the instance or the container will not start |
 | `ACME_EMAIL` | optional, for Let's Encrypt expiry notices |
 | `APP_PORT` | optional, defaults to `3000` |
-| `REDIS_MAXMEMORY` | optional, defaults to `256mb`; use `64mb` on the 1 GB x86 shape |
 
 `DOMAIN_NAME` is what switches TLS on: the workflow starts Caddy under the `tls`
 compose profile only when it is set, and the HTTPS verification step is skipped

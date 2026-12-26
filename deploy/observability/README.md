@@ -54,7 +54,7 @@ always echoed back on the response. Every line of one request shares it.
 socket, so streams are labelled by **compose service name**, not container id —
 a label that would otherwise change on every deploy.
 
-Backend, Caddy and Redis are all collected. Caddy's access log is what separates
+Backend, Caddy and the shared Redis are all collected. Caddy's access log is what separates
 "the app returned 502" from "the app was never reached", which the app's own
 logs cannot answer. A container opts out with `labels: { logs.exclude: "true" }`
 (Alloy itself does, or a failed-push warning would produce a line that fails to

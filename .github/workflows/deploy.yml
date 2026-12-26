@@ -205,6 +205,14 @@ jobs:
           ssh oci 'sudo tail -40 /var/log/cloud-init-output.log' || true
           exit 1
 
+      - name: Check the shared Redis network
+        # Its own stack owns the network; creating it here would clash with that.
+        run: |
+          if ! ssh oci "docker network inspect shared-redis > /dev/null 2>&1"; then
+            echo "::error::Network shared-redis not found: start the shared Redis first (infra repository, scripts/deploy.sh redis)." >&2
+            exit 1
+          fi
+
       - name: Upload compose file and Caddyfile
         run: |
           # routes/ holds other apps' /service/<name>/ Caddy routes, sites/ their own domains, and
@@ -259,7 +267,6 @@ jobs:
           CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
           DOMAIN_NAME: ${{ vars.DOMAIN_NAME }}
           ACME_EMAIL: ${{ vars.ACME_EMAIL }}
-          REDIS_MAXMEMORY: ${{ vars.REDIS_MAXMEMORY || '256mb' }}
           # Read by the observability compose file, not by the app. Compose
           # interpolates ${...} from the .env next to the compose file, which is
           # this one — so it belongs here even though Nest never reads it. It
@@ -287,7 +294,7 @@ jobs:
                        BANK_SYNC_HMAC_KEY BANK_SYNC_PAYLOAD_KEY \
                        BANK_SYNC_STORE_RAW_PAYLOAD \
                        BACKEND_IMAGE APP_PORT CORS_ORIGINS DOMAIN_NAME ACME_EMAIL \
-                       REDIS_MAXMEMORY HOSTNAME_LABEL \
+                       HOSTNAME_LABEL \
                        LOG_LEVEL SERVICE_NAME; do
               # ACME_EMAIL goes to Caddy's own env file, written below.
               if [ "$key" = "ACME_EMAIL" ]; then continue; fi

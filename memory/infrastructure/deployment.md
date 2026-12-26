@@ -11,11 +11,15 @@ push to master
        └─ ssh to the VM ─→ docker compose up -d
             ├─ caddy    :80/:443   TLS, reverse proxy   (profile: tls)
             ├─ backend  :3000      NestJS
-            ├─ redis               cache, not published
             └─ alloy               log shipper          (separate compose file)
 ```
 
 Postgres is deliberately absent — the app talks to hosted Supabase.
+
+Redis is not in this stack either. `shared-redis` is a compose project of its own,
+used by this app (db 0) and vocab-backend (db 1), so neither app's deploy can stop
+it. Its files are in the `infra` repository (`stacks/redis`); its
+network must exist before this stack starts.
 
 ## Rules / contracts
 
