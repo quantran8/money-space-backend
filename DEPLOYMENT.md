@@ -11,9 +11,9 @@ nothing is deployed yet. The first push to `master` changes that.
 push to master ──> build arm64 image ──> push to OCIR ──> ssh into the VM
                                                               ↓
                                                     docker compose up -d
-                                                    ┌─────────┼─────────┐
-                                                  Caddy    NestJS     Redis
-                                                   :443     :3000
+                                                         ┌────┴────┐
+                                                       Caddy    NestJS ──> shared-redis
+                                                        :443     :3000     (own stack)
 ```
 
 ---
@@ -136,8 +136,11 @@ Copy these from your local `.env` — the same values the app already uses:
 | `BANK_SYNC_PAYLOAD_KEY` |
 
 `REDIS_URL` is deliberately **not** a secret: Compose sets it to
-`redis://redis:6379` on the server, because inside the Docker network the host
-is the service name.
+`redis://shared-redis:6379/0` on the server. That Redis is a stack of its own,
+shared with vocab-backend (which uses db 1). Its compose file and setup commands
+are in the `infra` repository (`stacks/redis`, `scripts/deploy.sh redis`). It
+must be running before this app is deployed: the deploy stops early if the
+`shared-redis` network is missing.
 
 The two market-data keys are each optional in the sense that the app boots
 without them — but a missing key silently disables the asset classes that
@@ -174,7 +177,6 @@ Putting them here rather than in secrets means you can read back what is set.
 | `BUILD_PLATFORM` | `linux/arm64` | yes |
 | `ACME_EMAIL` | your e-mail | no |
 | `APP_PORT` | `3000` | no, this is the default |
-| `REDIS_MAXMEMORY` | `256mb` | no, this is the default |
 | `COIN_MARKETCAP_BASE_URL` | `https://pro-api.coinmarketcap.com` | no, this is the default |
 | `TWELVEDATA_BASE_URL` | `https://api.twelvedata.com` | no, this is the default |
 

@@ -5,40 +5,15 @@
 #
 #   docker compose -f docker-compose.prod.yml up -d
 services:
-  redis:
-    image: redis:7-alpine
-    # maxmemory + LRU so a full cache evicts cold keys instead of refusing
-    # writes. Every entry is rebuildable from Postgres, so eviction is safe.
-    #
-    # 256 MB is the default and suits the deployed A1.Flex (1 OCPU / 4 GB),
-    # where it is well under a tenth of the machine. The value is a variable
-    # for the E2.1.Micro fallback shape, which terraform still supports when
-    # Ampere capacity is unavailable: 1 GB fixed, where 256 MB would be a
-    # quarter of the machine. Nothing lowers it automatically — set the
-    # REDIS_MAXMEMORY repo variable (e.g. 64mb) when deploying to that shape.
-    # A smaller cache costs latency, not data.
-    command: >
-      redis-server
-      --maxmemory ${REDIS_MAXMEMORY:-256mb}
-      --maxmemory-policy allkeys-lru
-      --save ""
-      --appendonly no
-    healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
-      interval: 10s
-      timeout: 3s
-      retries: 5
-    restart: unless-stopped
-    # Not published on the host: only the backend container needs to reach it.
-
   backend:
     # Set by the workflow in the .env it uploads alongside this file.
     image: ${BACKEND_IMAGE}
     env_file: .env
     environment:
-      # Overrides any REDIS_URL in .env — inside the compose network the host is
-      # the service name, not localhost.
-      REDIS_URL: redis://redis:6379
+      # Overrides any REDIS_URL in .env. The Redis shared with vocab-backend, a
+      # stack of its own (infra repository, stacks/redis): this app keeps db 0,
+      # vocab uses db 1. Unreachable only costs latency.
+      REDIS_URL: redis://shared-redis:6379/0
       PORT: 3000
       NODE_ENV: production
     ports:
@@ -49,9 +24,7 @@ services:
     networks:
       default:
         aliases: [money-space-backend]
-    depends_on:
-      redis:
-        condition: service_healthy
+      shared-redis:
     restart: unless-stopped
     healthcheck:
       # The image has no curl, but it does have node. /health is marked @Public
@@ -120,6 +93,6 @@ volumes:
 networks:
   edge:
     external: true
-
-# Redis persistence stays off (`--save ""`): a cache that survives restarts
-# would just serve staler data than a cold start.
+  # Created by the shared Redis stack, which must be up before this one.
+  shared-redis:
+    external: true
