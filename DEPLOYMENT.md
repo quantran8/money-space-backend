@@ -11,9 +11,8 @@ nothing is deployed yet. The first push to `master` changes that.
 push to master ──> build arm64 image ──> push to OCIR ──> ssh into the VM
                                                               ↓
                                                     docker compose up -d
-                                                         ┌────┴────┐
-                                                       Caddy    NestJS ──> shared-redis
-                                                        :443     :3000     (own stack)
+                                                              ↓
+              infra's Caddy :443 ── edge network ──> NestJS :3000 ──> shared-redis
 ```
 
 ---
@@ -173,14 +172,13 @@ Putting them here rather than in secrets means you can read back what is set.
 
 | Variable | Value | Required |
 | --- | --- | --- |
-| `DOMAIN_NAME` | `moneytogether.dpdns.org` | yes, for HTTPS |
+| `DOMAIN_NAME` | `moneytogether.dpdns.org` | only for the deploy's HTTPS check |
 | `BUILD_PLATFORM` | `linux/arm64` | yes |
-| `ACME_EMAIL` | your e-mail | no |
 | `APP_PORT` | `3000` | no, this is the default |
 | `COIN_MARKETCAP_BASE_URL` | `https://pro-api.coinmarketcap.com` | no, this is the default |
 | `TWELVEDATA_BASE_URL` | `https://api.twelvedata.com` | no, this is the default |
 
-Two of these matter more than they look:
+One of these matters more than it looks:
 
 **`BUILD_PLATFORM`** must match the VM's CPU. The instance is Ampere (arm64), so
 `linux/arm64`. Build for the wrong architecture and the container exits
@@ -193,9 +191,10 @@ workflow fails early if the two ever disagree. Only those two values map to a
 runner; anything else needs the `runs-on` expression in the workflow updated
 too.
 
-**`DOMAIN_NAME`** is the on/off switch for HTTPS. Set, Caddy starts and requests
-a Let's Encrypt certificate; empty, Caddy stays down and the app is served over
-plain HTTP on port 3000.
+HTTPS is not part of this stack. The private `infra` repository's Caddy
+(`stacks/edge`) holds the certificate and proxies the domain to this app over the
+`edge` network. To change the domain, edit `sites/money-space.caddy` there and
+run `scripts/deploy.sh edge`.
 
 ---
 
@@ -265,7 +264,7 @@ record still points at the server:
 
 ```bash
 dig +short moneytogether.dpdns.org     # must print 134.185.85.59
-ssh deploy@134.185.85.59 'cd /opt/money-space && docker compose logs --tail 50 caddy'
+ssh deploy@134.185.85.59 'docker logs --tail 50 edge-caddy-1'
 ```
 
 Port 80 has to stay open permanently, not just for the first certificate —
@@ -305,7 +304,7 @@ ssh deploy@134.185.85.59
 cd /opt/money-space
 # <ref> is either a version (v2026.09.05-42) or a commit SHA — both work.
 sed -i "s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=\"ap-singapore-1.ocir.io/axttup8tl3ug/money-space-backend:<ref>\"|" .env
-docker compose --profile tls up -d
+docker compose up -d
 ```
 
 ---
@@ -317,7 +316,6 @@ docker compose --profile tls up -d
 | `.github/workflows/deploy.yml` | build, push, deploy, verify |
 | `.github/workflows/prune-registry.yml` | weekly cleanup of old OCIR images |
 | `deploy/docker-compose.prod.yml` | the stack the VM runs |
-| `deploy/Caddyfile` | reverse proxy and TLS |
 | `terraform/` | the infrastructure, and how to change it |
 
 Secrets live in GitHub, never in Terraform state — Terraform stores every value

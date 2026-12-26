@@ -213,14 +213,12 @@ jobs:
             exit 1
           fi
 
-      - name: Upload compose file and Caddyfile
+      - name: Upload compose file
         run: |
-          # routes/ holds other apps' /service/<name>/ Caddy routes, sites/ their own domains, and
-          # the `edge` network connects Caddy to their containers; all must exist before `up`.
-          ssh oci "mkdir -p ${{ secrets.APP_DIR }}/routes ${{ secrets.APP_DIR }}/sites && \
+          # The `edge` network connects the infra repository's Caddy to this app.
+          ssh oci "mkdir -p ${{ secrets.APP_DIR }} && \
             (docker network inspect edge > /dev/null 2>&1 || docker network create edge)"
           scp deploy/docker-compose.prod.yml oci:"${{ secrets.APP_DIR }}/docker-compose.yml"
-          scp deploy/Caddyfile               oci:"${{ secrets.APP_DIR }}/Caddyfile"
 
       - name: Upload the log-shipper config
         # Uploaded unconditionally, even when ENABLE_OBSERVABILITY is off: the
@@ -265,8 +263,6 @@ jobs:
           # Comma-separated browser origins. Unset falls back to the defaults in
           # main.ts, which already cover localhost and the Vercel web app.
           CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
-          DOMAIN_NAME: ${{ vars.DOMAIN_NAME }}
-          ACME_EMAIL: ${{ vars.ACME_EMAIL }}
           # Read by the observability compose file, not by the app. Compose
           # interpolates ${...} from the .env next to the compose file, which is
           # this one — so it belongs here even though Nest never reads it. It
@@ -293,11 +289,9 @@ jobs:
                        TWELVEDATA_API_KEY TWELVEDATA_BASE_URL \
                        BANK_SYNC_HMAC_KEY BANK_SYNC_PAYLOAD_KEY \
                        BANK_SYNC_STORE_RAW_PAYLOAD \
-                       BACKEND_IMAGE APP_PORT CORS_ORIGINS DOMAIN_NAME ACME_EMAIL \
+                       BACKEND_IMAGE APP_PORT CORS_ORIGINS \
                        HOSTNAME_LABEL \
                        LOG_LEVEL SERVICE_NAME; do
-              # ACME_EMAIL goes to Caddy's own env file, written below.
-              if [ "$key" = "ACME_EMAIL" ]; then continue; fi
               # An unset optional key must be absent, not empty: the code tests
               # truthiness of the key to decide whether a provider is active,
               # and `KEY=""` would also override a default base URL with "".
@@ -313,22 +307,6 @@ jobs:
             done
           } | ssh oci "umask 077 && cat > ${{ secrets.APP_DIR }}/.env"
 
-      - name: Write Caddy's env file
-        if: vars.DOMAIN_NAME != ''
-        env:
-          ACME_EMAIL: ${{ vars.ACME_EMAIL }}
-        run: |
-          # Kept separate from the app's .env so the proxy never sees the
-          # Supabase keys. The ACME_EMAIL line is omitted entirely when no
-          # address is configured: the Caddyfile falls back to a placeholder
-          # contact for an ABSENT variable, but an empty one is a parse error
-          # that would crash-loop Caddy.
-          {
-            if [ -n "$ACME_EMAIL" ]; then
-              printf 'ACME_EMAIL="%s"\n' "${ACME_EMAIL//\"/\\\"}"
-            fi
-          } | ssh oci "umask 077 && cat > ${{ secrets.APP_DIR }}/.env.caddy"
-
       - name: Write Alloy's env file
         if: vars.ENABLE_OBSERVABILITY == 'true'
         env:
@@ -336,7 +314,7 @@ jobs:
           GRAFANA_CLOUD_LOKI_USER: ${{ vars.GRAFANA_CLOUD_LOKI_USER }}
           GRAFANA_CLOUD_LOKI_TOKEN: ${{ secrets.GRAFANA_CLOUD_LOKI_TOKEN }}
         run: |
-          # Its own file, like Caddy's: Alloy ships logs to a third party and has
+          # Its own file, not the app's: Alloy ships logs to a third party and has
           # no business holding the Supabase service-role key.
           #
           # All three values come from the Grafana Cloud portal under
@@ -376,17 +354,9 @@ jobs:
 
       - name: Pull and restart
         env:
-          DOMAIN_NAME: ${{ vars.DOMAIN_NAME }}
           ENABLE_OBSERVABILITY: ${{ vars.ENABLE_OBSERVABILITY }}
         run: |
-          # The caddy service sits behind the `tls` profile, so it starts only
-          # when a domain is actually configured. --remove-orphans then also
-          # tears Caddy down cleanly if the domain is ever unset.
-          profile=""
-          if [ -n "$DOMAIN_NAME" ]; then profile="--profile tls"; fi
-
-          # Alloy comes from a second compose file rather than a profile in the
-          # first, so shipping logs stays a per-host decision — and
+          # Alloy comes from a second compose file, so shipping logs stays a per-host decision — and
           # --remove-orphans in the app-only form then stops it cleanly when the
           # variable is turned off.
           files="-f docker-compose.yml"
@@ -395,8 +365,8 @@ jobs:
           fi
 
           ssh oci "cd ${{ secrets.APP_DIR }} && \
-            docker compose $files $profile pull && \
-            docker compose $files $profile up -d --remove-orphans"
+            docker compose $files pull && \
+            docker compose $files up -d --remove-orphans"
 
       - name: Run database migrations
         if: inputs.run_migrations
@@ -463,9 +433,8 @@ jobs:
         env:
           DOMAIN_NAME: ${{ vars.DOMAIN_NAME }}
         run: |
-          # Issuing the first certificate takes Caddy a few seconds after the
-          # ACME HTTP-01 challenge round-trip, so this polls rather than
-          # checking once. Run from the runner, not the VM: that exercises the
+          # The certificate and the route are the infra repository's Caddy
+          # (stacks/edge); this only checks that it reaches the new build. Run from the runner, not the VM: that exercises the
           # public DNS record and the real certificate chain.
           for i in $(seq 1 20); do
             code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 \
@@ -475,15 +444,15 @@ jobs:
               curl -sS --max-time 10 "https://$DOMAIN_NAME/health"; echo
               exit 0
             fi
-            echo "waiting for certificate ($i/20, last status $code)..."; sleep 10
+            echo "waiting for HTTPS ($i/20, last status $code)..."; sleep 10
           done
 
           echo "::error::HTTPS on $DOMAIN_NAME did not come up." >&2
-          echo "Most likely the A record does not point at this instance yet." >&2
+          echo "Check the DNS record and the edge stack (infra repository)." >&2
           echo "DNS currently resolves to:" >&2
           getent hosts "$DOMAIN_NAME" >&2 || echo "  (no A record found)" >&2
           echo "Instance address: ${{ secrets.OCI_HOST }}" >&2
-          ssh oci "cd ${{ secrets.APP_DIR }} && docker compose logs --tail 60 caddy" >&2
+          ssh oci "docker logs --tail 60 edge-caddy-1" >&2
           exit 1
 
       - name: Prune old images
