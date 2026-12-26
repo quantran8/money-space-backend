@@ -119,7 +119,7 @@ certificates and both domains' routes belong to the `infra` repository
 
 ## Where it lives in code
 
-- `terraform/` — the host, network, registry and reserved IP.
+- `infra` repository, `terraform/` — the host, network, registry and reserved IP.
 - `.github/workflows/deploy.yml` — build, upload, env files, restart, verify.
 - `.github/workflows/logs.yml` — on-demand `docker compose logs` over SSH; the
   pre-Grafana way of reading production, still useful for the last few minutes.

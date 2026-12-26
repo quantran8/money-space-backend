@@ -1,5 +1,5 @@
 # Build the backend image for arm64, push it to OCIR, and roll it out on the
-# Oracle Cloud Ampere instance that terraform/ provisions.
+# Oracle Cloud Ampere instance that the infra repository's terraform/ provisions.
 #
 # Terraform owns the host; this workflow owns what runs on it. Secrets live in
 # GitHub, never in Terraform state.
