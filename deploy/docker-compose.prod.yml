@@ -18,11 +18,12 @@ services:
       NODE_ENV: production
     ports:
       - '${APP_PORT:-3000}:3000'
-    # Caddy proxies to this alias, not to `backend`: Compose registers the
-    # service name on every network a service joins, and other apps on `edge`
-    # (vocab-backend) also call their service `backend`.
+    # TLS and the public domain are the infra repository's Caddy (stacks/edge),
+    # which proxies to this alias over `edge`. Not to `backend`: Compose puts
+    # the service name on every network, so another app may answer to it too.
     networks:
       default:
+      edge:
         aliases: [money-space-backend]
       shared-redis:
     restart: unless-stopped
@@ -39,58 +40,8 @@ services:
       retries: 3
       start_period: 20s
 
-  # TLS terminator. Caddy obtains and renews a Let's Encrypt certificate for
-  # DOMAIN_NAME on its own; the only prerequisite is that the name already
-  # resolves here and ports 80/443 are reachable, since the ACME HTTP-01
-  # challenge is answered on port 80.
-  caddy:
-    image: caddy:2-alpine
-    ports:
-      - '80:80'
-      - '443:443'
-    # Started only when the deploy enables the `tls` profile, which the workflow
-    # does exactly when a domain is configured. Without a domain there is
-    # nothing to request a certificate for, so the service stays down and the
-    # app is reached on its own port instead.
-    profiles: ['tls']
-    # A dedicated env file, not the app's: Caddy has no business holding the
-    # Supabase service-role key.
-    #
-    # ACME_EMAIL is deliberately absent from `environment:` too. Naming it there
-    # makes Compose inject it as an empty string whenever it has no value, and
-    # an empty ACME_EMAIL leaves the Caddyfile's `email` directive without an
-    # argument — a parse error that crash-loops the container. Coming from a
-    # file, the variable is simply missing when unset, which is exactly what
-    # {$ACME_EMAIL:default} needs in order to apply.
-    env_file: .env.caddy
-    environment:
-      DOMAIN_NAME: ${DOMAIN_NAME:-}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      # Certificates and ACME account keys. Without this volume every restart
-      # re-issues from scratch and quickly trips Let's Encrypt's rate limit
-      # (5 duplicate certificates per week).
-      - caddy_data:/data
-      - caddy_config:/config
-      # /service/<name>/ routes written by other apps' deploys (vocab-backend) —
-      # see the import in the Caddyfile.
-      - ./routes:/etc/caddy/routes:ro
-      # Other apps' own site blocks (their own domains) — see the top-level import.
-      - ./sites:/etc/caddy/sites:ro
-    # `edge` is shared with other apps' compose projects on this host, so Caddy
-    # can proxy to them by alias. Created by the deploy before `up`.
-    networks:
-      - default
-      - edge
-    depends_on:
-      - backend
-    restart: unless-stopped
-
-volumes:
-  caddy_data:
-  caddy_config:
-
 networks:
+  # Shared with the infra repository's Caddy and the other apps on this host.
   edge:
     external: true
   # Created by the shared Redis stack, which must be up before this one.

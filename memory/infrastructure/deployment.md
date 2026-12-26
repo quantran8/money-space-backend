@@ -3,13 +3,12 @@
 ## Overview
 
 One VM on Oracle Cloud's Always Free tier, running the app as a Docker Compose
-stack behind Caddy. Terraform owns the host; GitHub Actions owns what runs on it.
+stack behind the `infra` repository's Caddy. Terraform owns the host; GitHub Actions owns what runs on it.
 
 ```
 push to master
   └─ build image (native runner, matching arch) ─→ OCIR
        └─ ssh to the VM ─→ docker compose up -d
-            ├─ caddy    :80/:443   TLS, reverse proxy   (profile: tls)
             ├─ backend  :3000      NestJS
             └─ alloy               log shipper          (separate compose file)
 ```
@@ -34,7 +33,6 @@ network must exist before this stack starts.
   `secrets.*` fallback: the fallback would reintroduce the same silent failure.
 - **Env files are split by blast radius**, one per consumer:
   - `.env` — the app. Holds the Supabase service-role key.
-  - `.env.caddy` — ACME email only. The proxy has no business holding DB keys.
   - `.env.alloy` — Grafana Cloud push credentials. Same reasoning.
 - **An unset optional variable must be absent, not empty.** Code tests a key's
   truthiness to decide whether a provider is active, and `KEY=""` would also
@@ -43,10 +41,7 @@ network must exist before this stack starts.
   quotes only `\` and `"` escape; `$` and `#` are literal. Shell-style `'\''`
   quoting makes Compose drop the line silently, so values are escaped for
   dotenv (backslash first, then quote).
-- **Compose profiles gate optional services.** Caddy sits behind the `tls`
-  profile and starts only when `DOMAIN_NAME` is set; without a domain there is
-  nothing to request a certificate for. Alloy lives in a *second compose file*
-  rather than a profile, because whether a host can afford to ship logs is a
+- **Alloy lives in a second compose file** rather than a profile, because whether a host can afford to ship logs is a
   per-host decision — see [[logging]].
 - **Version is derived, never bumped by hand.** Each build is tagged
   `vYYYY.MM.DD-<run_number>` alongside its `:<sha>`, both names for one
@@ -64,8 +59,7 @@ network must exist before this stack starts.
   compares the version it just built against what `/health` returns and fails on
   a mismatch. That is the check that catches a pull which did not take.
 - **`--remove-orphans` is what turns a variable off cleanly.** Unset
-  `ENABLE_OBSERVABILITY` or `DOMAIN_NAME` and the next deploy stops the
-  corresponding container instead of leaving it orphaned.
+  `ENABLE_OBSERVABILITY` and the next deploy stops Alloy instead of leaving it orphaned.
 
 ## Failure modes worth knowing
 
@@ -81,17 +75,6 @@ network must exist before this stack starts.
   OpenSSH rejects it with the opaque *"error in libcrypto"*. The workflow
   normalises the newline and strips CRLF, then validates with `ssh-keygen -y`
   so the failure is readable.
-- **An empty `ACME_EMAIL` is worse than a missing one.** The Caddyfile's
-  `{$ACME_EMAIL:default}` applies only when the variable is *absent*; naming it
-  in `environment:` makes Compose inject an empty string, leaving `email` with
-  no argument — a parse error that crash-loops Caddy. This is why Caddy reads
-  its own env file and the workflow omits the line entirely when unset.
-- **Let's Encrypt rejects a contact address with no dot in the domain**, so
-  `acme@localhost` never registers an account and no certificate is issued. The
-  fallback in the Caddyfile is a real address on purpose.
-- **Certificates must outlive the container.** Without the `caddy_data` volume
-  every restart re-issues from scratch and trips the rate limit (5 duplicate
-  certificates per week).
 - **First deploy races cloud-init.** The workflow waits for
   `/var/lib/cloud/instance/provisioning-complete` before touching Docker.
 - **OCIR expires nothing.** There is no lifecycle policy to configure — not in
@@ -126,26 +109,17 @@ network must exist before this stack starts.
 
 ## Other apps on this host
 
-vocab-backend (separate repo, separate compose project) is served from this
-domain at `/service/vocab/` and from its own domain `api.syll.me`. Contract this
-repo must keep:
+vocab-backend (separate repo, separate compose project) shares the VM. Caddy, the
+certificates and both domains' routes belong to the `infra` repository
+(`stacks/edge`), so stopping this stack does not take the other app down.
 
-- The site block imports `/etc/caddy/routes/*.caddy`, mounted from
-  `$APP_DIR/routes`. Other apps' deploys write their snippet there and run
-  `caddy reload`; they restore the previous snippet if the reload is rejected,
-  because a bad file would otherwise crash-loop Caddy on its next restart.
-- The Caddyfile imports `/etc/caddy/sites/*.caddy` at top level, mounted from
-  `$APP_DIR/sites`: whole site blocks for other apps' own domains, written and
-  reloaded the same way.
-- money-space's own proxy sits in `handle {}`, so it is mutually exclusive with
-  the imported `handle_path /service/<name>/*` routes.
-- Caddy joins the external `edge` network; other apps' containers join it
-  under an alias. The deploy creates `edge`, `routes/` and `sites/` before `up`.
-- Caddy proxies money-space at the alias `money-space-backend`, never `backend`.
-  Compose puts the service name on every network a service joins. vocab's service
-  was also `backend` (now `vocab-backend`); on `edge` the bare name resolved to
-  both, so part of `/api/v1/*` went to vocab and came back 404 with no CORS
-  headers. Any app joining `edge` must not name a service `backend`.
+- This app must join the external `edge` network under the alias
+  `money-space-backend`, the name infra's Caddy proxies to. Never `backend`:
+  Compose puts the service name on every network a service joins, and when
+  vocab's service had that name too, part of `/api/v1/*` went to vocab and came
+  back 404 with no CORS headers.
+- Never run `docker compose down -v` here: the certificates are still in the
+  volume `money-space_caddy_data`, which infra's Caddy uses.
 - `docker image prune -af` in either deploy also prunes the other app's
   unused images; both keep 7 days, so a rollback target can still vanish.
 
@@ -158,7 +132,7 @@ repo must keep:
 - `.github/workflows/prune-registry.yml` — weekly OCIR cleanup. Deliberately not
   a step in `deploy.yml`: an expired key or a throttled API must not fail a
   rollout, and the cleanup is never urgent enough to be worth that risk.
-- `deploy/docker-compose.prod.yml`, `deploy/Caddyfile`.
+- `deploy/docker-compose.prod.yml`.
 - `DEPLOYMENT.md` — the GitHub-side setup checklist.
 
 Related: [[logging]], [[caching]], [[database-connections]]
