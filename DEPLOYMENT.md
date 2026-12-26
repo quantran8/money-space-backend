@@ -1,7 +1,7 @@
 # Deployment setup
 
 What to configure in GitHub before the first deploy. The infrastructure already
-exists — Terraform created it (see [terraform/README.md](terraform/README.md));
+exists — Terraform created it (see `terraform/` in the private `infra` repository);
 this document only covers the GitHub side.
 
 **Status:** the VM is running with Docker installed, DNS resolves to it, and
@@ -316,7 +316,7 @@ docker compose up -d
 | `.github/workflows/deploy.yml` | build, push, deploy, verify |
 | `.github/workflows/prune-registry.yml` | weekly cleanup of old OCIR images |
 | `deploy/docker-compose.prod.yml` | the stack the VM runs |
-| `terraform/` | the infrastructure, and how to change it |
+| the private `infra` repository | the VM, network, Caddy, Redis and log shipping |
 
 Secrets live in GitHub, never in Terraform state — Terraform stores every value
 it manages in plain text, so the two are kept apart deliberately.
